@@ -1,73 +1,57 @@
 import requests
-import json
+from config import CONFIG
 
-CONFIG_FILE = "config.json"
+PLEX_USERS = CONFIG["plex"]["users"]
 
-with open(CONFIG_FILE, "r") as f:
-    config = json.load(f)
-
-PLEX_USERS = config.get("plex_users", [])
+WATCHLIST_URL = "https://discover.provider.plex.tv/library/sections/watchlist/all"
 
 
-def extract_items(data):
-    """
-    Normalize watchlist responses across Plex API variants.
-    """
-
-    # Format: { "MediaContainer": { "Metadata": [...] } }
-    if "MediaContainer" in data:
-        mc = data["MediaContainer"]
-        if "Metadata" in mc:
-            return mc["Metadata"]
-
-    # Format: { "items": [...] }
-    if "items" in data and isinstance(data["items"], list):
-        return data["items"]
-
-    # Format: { "items": { "Metadata": [...] } }
-    if "items" in data and isinstance(data["items"], dict):
-        if "Metadata" in data["items"]:
-            return data["items"]["Metadata"]
-
-    # Format: { "Metadata": [...] }
-    if "Metadata" in data:
-        return data["Metadata"]
-
-    return []
+def plex_headers(token):
+    return {
+        "X-Plex-Token": token,
+        "Accept": "application/json",
+        "X-Plex-Product": "Plex Debail",
+        "X-Plex-Version": "1.0",
+        "X-Plex-Client-Identifier": "plex-debail-client-1234",
+        "X-Plex-Platform": "Linux",
+        "X-Plex-Platform-Version": "1.0",
+        "X-Plex-Device": "PlexDebailScript",
+        "X-Plex-Device-Name": "PlexDebail",
+        "X-Plex-Model": "PlexDebail"
+    }
 
 
 def fetch_watchlist_items():
     all_items = []
 
     for user in PLEX_USERS:
+        name = user["name"]
         token = user["token"]
-        name = user.get("name", "Unknown User")
 
-        url = "https://discover.provider.plex.tv/library/sections/watchlist/all"
+        print(f"Fetching watchlist for: {name}")
 
-        headers = {
-            "X-Plex-Token": token,
-            "X-Plex-Client-Identifier": "plexdebrid-lite",
-            "X-Plex-Product": "PlexDebridLite",
-            "X-Plex-Version": "1.0",
-            "X-Plex-Device": "Python Script",
-            "X-Plex-Device-Name": "PlexDebridLite",
-            "Accept": "application/json"
-        }
+        url = f"{WATCHLIST_URL}?X-Plex-Token={token}"
 
-        print(f"\nFetching watchlist for: {name}")
+        try:
+            r = requests.get(url, headers=plex_headers(token))
 
-        response = requests.get(url, headers=headers)
+            if r.status_code != 200:
+                print(f"[Plex] HTTP {r.status_code}: {r.text[:200]}")
+                continue
 
-        if response.status_code != 200:
-            print(f"Error fetching watchlist for {name}: {response.text}")
-            continue
+            # Debug – print first 200 chars if JSON fails
+            try:
+                data = r.json()
+            except Exception:
+                print("[Plex] Non-JSON response:")
+                print(r.text[:500])
+                raise
 
-        data = response.json()
-        items = extract_items(data)
+            metadata = data.get("MediaContainer", {}).get("Metadata", [])
+            print(f"Found {len(metadata)} items for {name}")
+            all_items.extend(metadata)
 
-        print(f"Found {len(items)} watchlist items for {name}")
-
-        all_items.extend(items)
+        except Exception as e:
+            print(f"[Plex] Error fetching watchlist for {name}: {e}")
 
     return all_items

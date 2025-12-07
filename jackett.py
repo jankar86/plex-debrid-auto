@@ -2,14 +2,10 @@ import requests
 import urllib.parse
 import base64
 import re
+from config import CONFIG
 
-# ================================================
-# CONFIGURATION — UPDATE THESE TWO VALUES
-# ================================================
-JACKETT_URL = "http://192.168.1.15:9117"  # <-- CHANGE TO YOUR UNRAID IP
-JACKETT_API_KEY = "2rvetv84v8qab4ob9nj4grpykvmvxt23"  # <-- PASTE JACKERT API KEY HERE
-# ================================================
-
+JACKETT_URL = CONFIG["jackett"]["url"]
+JACKETT_API_KEY = CONFIG["jackett"]["api_key"]
 
 # -------------------------------------------
 # HASH NORMALIZATION (RD requires hex format)

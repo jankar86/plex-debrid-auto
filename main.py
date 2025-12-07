@@ -1,126 +1,132 @@
 import json
-import os
-
-from plex import fetch_watchlist_items, PLEX_USERS
-from metadata import normalize_item, resolve_provider_ids
-
-from jackett import (
-    jackett_search_movie,
-    normalize_jackett_result,
-    pick_best
-)
-
+from plex import fetch_watchlist_items
+from jackett import jackett_search
 from rd import rd_test_magnet_cached, rd_add_to_rd
+from config import CONFIG
 
 
-STATE_FILE = "state.json"
-
-
-# Initialize state file
-if not os.path.exists(STATE_FILE):
-    with open(STATE_FILE, "w") as f:
-        json.dump({"processed": []}, f)
-
-with open(STATE_FILE, "r") as f:
-    state = json.load(f)
-
-processed_ids = set(state.get("processed", []))
-
-
-def save_state():
-    with open(STATE_FILE, "w") as f:
-        json.dump({"processed": list(processed_ids)}, f, indent=4)
-
-
-def filter_cached_only(results):
+def normalize_watchlist_item(item):
     """
-    DMM-style cached-only filter using rd_test_magnet_cached().
+    Extract clean title/year/imdb/tmdb from Plex entry.
     """
-    cached = []
+    title = item.get("title")
+    year = item.get("year")
+    guid = item.get("guid", "")
+    rating_key = item.get("ratingKey")
+    ttype = item.get("type")
 
-    for r in results:
-        magnet = r.get("magnet")
-        if not magnet:
-            continue
+    imdb = None
+    tmdb = None
 
-        print(f"[RD] Testing cache for: {r.get('title')}")
+    # GUID can include imdb:// or tmdb:// refs
+    if "imdb://" in guid:
+        imdb = guid.split("imdb://")[1]
+    if "tmdb://" in guid:
+        tmdb = guid.split("tmdb://")[1]
 
-        is_cached, rd_preview = rd_test_magnet_cached(magnet)
+    return {
+        "title": title,
+        "year": year,
+        "guid": guid,
+        "rating_key": rating_key,
+        "type": ttype,
+        "imdb": imdb,
+        "tmdb": tmdb
+    }
 
-        print(f"[DEBUG] RD Response: {rd_preview}")
 
-        if is_cached:
-            print("[RD] ✔ Cached torrent detected!")
-            cached.append(r)
-        else:
-            print("[RD] ✖ Not cached.")
+def select_best_cached(cached_items):
+    """
+    Choose the best cached torrent.
+    """
+    if not cached_items:
+        return None
 
-    return cached
+    try:
+        cached_items.sort(
+            key=lambda x: (x[0].get("Seeders", 0), x[0].get("Size", 0)),
+            reverse=True
+        )
+    except:
+        pass
+
+    return cached_items[0]
 
 
 def main():
-    print("=== Version 0.7 — Plex → Jackett → RD (DMM Cache Mode) ===")
+    print("=== Version 0.7.1 — Jackett + RD Cached Detection (Single Selection) ===")
 
-    items = fetch_watchlist_items()
-    plex_token = PLEX_USERS[0]["token"]
+    plex_users = CONFIG["plex"]["users"]
+    print(f"Scanning Plex watchlists for {len(plex_users)} Plex user(s)…\n")
 
-    for item in items:
-        rating_key = item.get("ratingKey")
+    raw_items = fetch_watchlist_items()
+    print(f"Found {len(raw_items)} total raw watchlist entries\n")
 
-        if rating_key in processed_ids:
-            continue
+    normalized_items = [normalize_watchlist_item(i) for i in raw_items]
 
-        normalized = normalize_item(item)
-
-        imdb_id, tmdb_id = resolve_provider_ids(rating_key, plex_token)
-        normalized["imdb"] = imdb_id
-        normalized["tmdb"] = tmdb_id
-
+    for item in normalized_items:
         print("\n=== NEW WATCHLIST ITEM ===")
-        print(json.dumps(normalized, indent=4))
+        print(json.dumps(item, indent=4))
 
-        title = normalized["title"]
-        year = normalized["year"]
-        media_type = normalized["type"]
+        title = item["title"]
+        year = item["year"]
 
-        if media_type != "movie":
-            print("[INFO] Skipping TV entry — TV support coming soon.")
+        query = f"{title} {year}".strip()
+        print(f"\n[Jackett] Searching for: {query}")
+
+        torrents = jackett_search(query)
+        print(f"[Jackett] Found {len(torrents)} torrents. Checking RD cache...\n")
+
+        cached_candidates = []
+
+        # Check each torrent for RD cache availability
+        for tor in torrents:
+            magnet = tor.get("MagnetUri")
+            if not magnet:
+                continue
+
+            name = tor.get("Title", "")
+            print(f"[RD] Testing cache for: {name}")
+
+            cached, rd_data = rd_test_magnet_cached(magnet)
+            print(f"[DEBUG] RD Response: {rd_data}")
+
+            if cached:
+                print("[RD] ✔ Cached match found!")
+                cached_candidates.append((tor, rd_data))
+
+                # Early exit for quality matches
+                lower = name.lower()
+                if "2160p" in lower or "1080p" in lower or "remastered" in lower:
+                    print("[RD] 🎯 Quality match detected — selecting immediately.")
+                    cached_candidates = [(tor, rd_data)]
+                    break
+            else:
+                print("[RD] ✖ Not cached.")
+
+        # No cached torrents? Move on.
+        if not cached_candidates:
+            print("[RD] No cached torrents found for this item.\n")
             continue
 
-        # 🔎 JACKett Search
-        print(f"[Jackett] Searching for: {title} ({year})")
-        raw_results = jackett_search_movie(title, year)
-        results = [normalize_jackett_result(r) for r in raw_results]
+        # Choose one torrent only — best one
+        best_torrent, best_rd_data = select_best_cached(cached_candidates)
+        magnet = best_torrent["MagnetUri"]
 
-        print(f"[Jackett] Found {len(results)} torrents. Checking RD cache...")
+        print("\n=== SELECTED CACHED TORRENT ===")
+        print(best_torrent["Title"])
+        print(f"Magnet: {magnet}\n")
 
-        cached_results = filter_cached_only(results)
+        # Add ONLY this torrent to Real-Debrid
+        print("[RD] Adding selected torrent to Real-Debrid...")
+        added = rd_add_to_rd(magnet)
 
-        if not cached_results:
-            print("[RD] No cached torrents found for this movie.")
-            continue
+        print("\n[RD] Real-Debrid Add Response:")
+        print(json.dumps(added, indent=4))
 
-        best = pick_best(cached_results)
+        print("[RD] ✔ Completed — will NOT add any additional cached torrents.\n")
 
-        if not best:
-            print("[ERROR] No valid torrent selected.")
-            continue
-
-        print("\n=== SELECTED TORRENT ===")
-        print(json.dumps(best, indent=4))
-
-        magnet = best["magnet"]
-
-        print("[RD] Adding torrent to Real-Debrid...")
-        rd_info = rd_add_to_rd(magnet)
-
-        print("[RD] Added torrent:")
-        print(json.dumps(rd_info, indent=4))
-
-        processed_ids.add(rating_key)
-        save_state()
-
-    print("\n=== Version 0.7 Complete ===")
+    print("\n=== Version 0.7.1 Complete ===")
 
 
 if __name__ == "__main__":

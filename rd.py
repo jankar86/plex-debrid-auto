@@ -1,6 +1,7 @@
+from config import CONFIG
 import requests
 
-RD_TOKEN = "REPLACE_WITH_YOUR_RD_TOKEN"
+RD_TOKEN = CONFIG["realdebrid"]["api_key"]
 
 
 def rd_headers():
