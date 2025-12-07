@@ -1,0 +1,63 @@
+# Changelog
+All notable changes to this project will be documented in this file.
+
+The format follows SemVer: MAJOR.MINOR.PATCH
+
+---
+
+## [0.7.0] - 2025-02-XX
+### Added
+- Replaced deprecated Real-Debrid `instantAvailability` with DMM-style magnet caching method.
+- Implemented `rd_test_magnet_cached()` to determine cached torrents reliably.
+- Updated `main.py` to filter torrents via magnet caching.
+- Improved debug output and logging clarity.
+- Stabilized searching workflow with Jackett integration.
+- Cleaned up normalization and scoring for Jackett results.
+
+### Fixed
+- Hash normalization no longer required since RD caching detection uses magnet logic.
+- Fixed RD returning `disabled_endpoint (37)`.
+
+---
+
+## [0.6.0] - 2025-02-XX
+### Added
+- Implemented hash normalization (base32 → hex).
+- Added better detection of Jackett-provided hash formats.
+- Added more robust filtering logic.
+- Improved debugging output.
+
+---
+
+## [0.5.0] - 2025-02-XX
+### Added
+- Added full Jackett integration for torrent searching.
+- Added quality/seeder/size scoring system.
+- Implemented normalized torrent result objects.
+
+---
+
+## [0.4.0] - 2025-02-XX
+### Added
+- Torrentio support (later removed due to Cloudflare blocking).
+- Quality prioritization features.
+
+---
+
+## [0.3.0] - 2025-02-XX
+### Added
+- Initial Real-Debrid magnet sending.
+- RD ingestion and state tracking.
+
+---
+
+## [0.2.0] - 2025-02-XX
+### Added
+- Metadata resolution (IMDB/TMDB IDs).
+- Watchlist normalization.
+
+---
+
+## [0.1.0] - 2025-02-XX
+### Added
+- Basic Plex watchlist fetching.

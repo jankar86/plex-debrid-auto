@@ -1,0 +1,87 @@
+# -----------------------------------
+# Python virtual environments
+# -----------------------------------
+venv/
+env/
+.venv/
+
+# -----------------------------------
+# Python cache files
+# -----------------------------------
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Byte-compiled / optimized
+*.py[cod]
+
+# C extensions
+*.so
+
+
+# -----------------------------------
+# Logs / debug output
+# -----------------------------------
+*.log
+logs/
+debug/
+*.out
+
+
+# -----------------------------------
+# Application secrets — DO NOT COMMIT
+# -----------------------------------
+config.json
+secrets.json
+*.token
+*.key
+
+# RD / Plex / Jackett credentials
+rd_token.txt
+plex_token.txt
+jackett_key.txt
+
+
+# -----------------------------------
+# Runtime state files
+# -----------------------------------
+state.json
+*.db
+cache/
+tmp/
+temp/
+
+
+# -----------------------------------
+# IDE / Editor files
+# -----------------------------------
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# JetBrains
+*.iml
+*.ipr
+*.iws
+
+# macOS
+.DS_Store
+
+# Linux
+*.pid
+
+
+# -----------------------------------
+# Container / build artifacts
+# -----------------------------------
+dist/
+build/
+*.egg-info/
+*.tar.gz
+*.whl
+
+# Docker
+docker-data/
+*.dockerfile~
