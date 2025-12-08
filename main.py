@@ -7,6 +7,7 @@ from processed import load_processed, mark_processed
 
 
 def normalize_watchlist_item(item):
+    """Normalize Plex metadata into a predictable format."""
     title = item.get("title")
     year = item.get("year")
     guid = item.get("guid", "")
@@ -33,6 +34,7 @@ def normalize_watchlist_item(item):
 
 
 def select_best_cached(cached_items):
+    """Pick the best cached torrent based on seeders and size."""
     if not cached_items:
         return None
 
@@ -41,14 +43,14 @@ def select_best_cached(cached_items):
             key=lambda x: (x[0].get("Seeders", 0), x[0].get("Size", 0)),
             reverse=True
         )
-    except:
+    except Exception:
         pass
 
     return cached_items[0]
 
 
 def main():
-    print("=== Version 0.7.2 — Processed Tracking Enabled ===")
+    print("=== Version 0.7.4 — RD Duplicate Prevention + Processed Tracking ===\n")
 
     processed = load_processed()
     print(f"[Tracker] Loaded {len(processed)} processed items.\n")
@@ -80,7 +82,7 @@ def main():
 
         cached_candidates = []
 
-        # RD cached test loop
+        # === RD Cached Test Loop ===
         for tor in torrents:
             magnet = tor.get("MagnetUri")
             if not magnet:
@@ -93,15 +95,15 @@ def main():
             print(f"[DEBUG] RD Response: {rd_data}")
 
             if cached:
-                print("[RD] ✔ Cached!")
+                print("[RD] ✔ Cached hit found!")
                 cached_candidates.append((tor, rd_data))
 
+                # Early pick for best formats
                 lower = name.lower()
-                if "2160p" in lower or "1080p" in lower or "remastered" in lower:
+                if any(q in lower for q in ["2160p", "1080p", "remastered", "uhd"]):
                     print("[RD] 🎯 Early best match detected — selecting immediately.\n")
                     cached_candidates = [(tor, rd_data)]
                     break
-
             else:
                 print("[RD] ✖ Not cached.")
 
@@ -109,6 +111,7 @@ def main():
             print("[RD] No cached torrents found.\n")
             continue
 
+        # === Select the best cached torrent ===
         best_torrent, best_rd_data = select_best_cached(cached_candidates)
         magnet = best_torrent["MagnetUri"]
 
@@ -116,23 +119,22 @@ def main():
         print(best_torrent["Title"])
         print(magnet)
 
-        # Add to RD
+        # === RD Duplicate Prevention ===
         if rd_torrent_exists(magnet):
             print("[RD] Skipping — torrent already exists in Real-Debrid.\n")
             mark_processed(rk)
             continue
 
-        # Safe to add now
+        # === Safe to Add to RD ===
         added = rd_add_and_select(magnet)
-        
         print("\n[RD] Added to Real-Debrid:")
         print(json.dumps(added, indent=4))
 
-        # Mark item processed
+        # === Mark item processed ===
         print(f"[Tracker] Marking processed: {rk}")
         mark_processed(rk)
 
-    print("\n=== Version 0.7.2 Complete ===")
+    print("\n=== Version 0.7.4 Complete ===")
 
 
 if __name__ == "__main__":
