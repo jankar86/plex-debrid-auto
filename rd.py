@@ -1,71 +1,83 @@
-from config import CONFIG
 import requests
+from config import CONFIG
 
-RD_TOKEN = CONFIG["realdebrid"]["api_key"]
+RD_TOKEN = CONFIG["realdebrid"]["token"]
 
 
 def rd_headers():
-    return {
-        "Authorization": f"Bearer {RD_TOKEN}"
-    }
+    return {"Authorization": f"Bearer {RD_TOKEN}"}
 
 
-# ----------------------------------------------------------
-# NEW: DMM-STYLE CACHE TEST USING addMagnet
-# ----------------------------------------------------------
-def rd_test_magnet_cached(magnet):
+def rd_is_cached(magnet):
     """
-    Determine if a torrent is already cached on RD.
-    Method:
-      - Try adding the magnet
-      - If RD returns {"id": ...} => cached
-      - If RD returns {"waiting_files": ...} => NOT cached
-    This is the most reliable method because RD disabled instantAvailability.
+    Checks if a torrent is cached by calling addMagnet *without keeping the torrent*.
+    If cached:
+        RD immediately returns {"id": "..."}.
+        We then DELETE the created torrent to avoid duplicates.
+    If not cached:
+        RD returns an error or waiting_files.
     """
+    add_url = "https://api.real-debrid.com/rest/1.0/torrents/addMagnet"
+    resp = requests.post(add_url, headers=rd_headers(), data={"magnet": magnet})
 
-    url = "https://api.real-debrid.com/rest/1.0/torrents/addMagnet"
+    # No text? treat as not cached
+    if not resp.text:
+        return False, {}
 
     try:
-        r = requests.post(url, headers=rd_headers(), data={"magnet": magnet})
+        data = resp.json()
+    except:
+        print("[RD] Non-JSON addMagnet response:", resp.text)
+        return False, {}
 
-        # RD returns empty string on error sometimes
-        if not r.text.strip():
-            return False, {}
-
-        data = r.json()
-
-        # Case 1: Cached instantly
-        if "id" in data:
-            return True, data
-
-        # Case 2: RD wants .torrent file → NOT cached
-        if "waiting_files" in data:
-            return False, data
-
-        # Any other response → not cached
+    # NOT cached case
+    if "id" not in data:
         return False, data
 
-    except Exception as e:
-        print(f"[RD] Magnet cache test failed: {e}")
-        return False, {}
-    
+    # CACHED case — RD created a torrent ID instantly
+    tid = data["id"]
 
-# ----------------------------------------------------------
-# FINAL: Add torrent to RD (AFTER selection)
-# ----------------------------------------------------------
-def rd_add_to_rd(magnet):
+    # Delete the torrent so we don't clutter the UI
+    del_url = f"https://api.real-debrid.com/rest/1.0/torrents/delete/{tid}"
+    requests.delete(del_url, headers=rd_headers())
+
+    return True, data
+
+
+def rd_add_and_select(magnet):
     """
-    Add the chosen magnet to Real-Debrid.
+    Adds magnet (for real), then selects all files.
     """
-    url = "https://api.real-debrid.com/rest/1.0/torrents/addMagnet"
+    add_url = "https://api.real-debrid.com/rest/1.0/torrents/addMagnet"
+    resp_add = requests.post(add_url, headers=rd_headers(), data={"magnet": magnet})
+
+    if not resp_add.text:
+        return {"error": "RD returned empty response for addMagnet."}
 
     try:
-        r = requests.post(url, headers=rd_headers(), data={"magnet": magnet})
-        if not r.text.strip():
-            return {"error": "Empty RD response"}
+        add_json = resp_add.json()
+    except:
+        print("[RD] addMagnet non-JSON:", resp_add.text)
+        return {"error": "Bad RD response on addMagnet", "raw": resp_add.text}
 
-        return r.json()
+    if "id" not in add_json:
+        return {"error": "RD addMagnet failed", "response": add_json}
 
-    except Exception as e:
-        print(f"[RD] Error adding torrent to RD: {e}")
-        return {"error": str(e)}
+    tid = add_json["id"]
+
+    # Auto-select all files
+    select_url = f"https://api.real-debrid.com/rest/1.0/torrents/selectFiles/{tid}"
+    resp_sel = requests.post(select_url, headers=rd_headers(), data={"files": "all"})
+
+    if not resp_sel.text:
+        select_json = {"status": "OK (empty RD response)"}
+    else:
+        try:
+            select_json = resp_sel.json()
+        except:
+            select_json = {"status": "OK", "raw": resp_sel.text}
+
+    return {
+        "add_response": add_json,
+        "select_response": select_json
+    }

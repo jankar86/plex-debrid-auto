@@ -1,0 +1,18 @@
+{
+    "plex": {
+        "server": "http://192.168.1.15:32400",
+        "users": [
+            {
+                "name": "jankar",
+                "token": "YOUR_PLEX_TOKEN_HERE"
+            }
+        ]
+    },
+    "jackett": {
+        "url": "http://192.168.1.15:9117",
+        "api_key": "JACKETT_API_KEY"
+    },
+    "realdebrid": {
+        "token": "RD_API_TOKEN"
+    }
+}

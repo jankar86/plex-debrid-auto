@@ -1,50 +1,50 @@
-# Plex Debrid Automation
-An automated system that synchronizes your Plex Watchlist with Real-Debrid.  
-It searches Jackett for cached torrents, validates RD caching using DMM-style logic,  
-and automatically adds the best torrent to Real-Debrid.
+# Plex Debail — Automated Plex Watchlist → Jackett → Real-Debrid Downloader  
+**Version:** 0.7.1  
+**Status:** Early MVP (Movies Only)
 
-This is a lightweight, self-hosted alternative to Plex-Debrid and Debrid Media Manager.
+Plex Debail is a lightweight automation tool that:
 
----
+- Reads your Plex Watchlist (multiple user support)
+- Searches Jackett for matching torrents
+- Tests each torrent for Real-Debrid cached availability
+- Selects *one* best cached torrent
+- Adds it to Real-Debrid automatically
 
-## Features
-
-### ✔ Plex Integration
-- Fetches your Plex Watchlist
-- Normalizes metadata and resolves IMDB/TMDB IDs
-
-### ✔ Torrent Search (via Jackett)
-- Multi-indexer search using Jackett
-- Automatic result normalization
-- Quality + seed + size scoring system
-
-### ✔ Real-Debrid Integration
-- DMM-style caching detection via addMagnet
-- Adds cached torrents instantly
-- Skips non-cached torrents
-- Future: auto-delete, auto-cleanup
-
-### ✔ State Tracking
-- Prevents duplicates
-- Remembers what’s been processed
+This behaves similarly to Plex-Debrid or Debrid Media Manager but stays fully self-hosted, scriptable, and controlled.
 
 ---
 
-## Requirements
+## 🚀 Features (v0.7.1)
 
-- Python 3.10+
-- Jackett
-- Plex account with token
-- Real-Debrid API token
-- `config.json` file containing Plex settings
+### ✔ Pull Plex Watchlists (Discover API)  
+Supports multiple Plex users and Plex Cloud Watchlist.
+
+### ✔ Search torrents using Jackett’s `v2.0` API  
+Works with any enabled Jackett indexers.
+
+### ✔ Detect Real-Debrid Cached Torrents  
+Uses the correct `addMagnet` cache test instead of deprecated endpoints.
+
+### ✔ Select only ONE best cached torrent  
+Avoids spamming Real-Debrid with multiple adds.
+
+### ✔ Config-Driven Architecture  
+All secrets stored in `config.json` (ignored by Git).
 
 ---
 
-## Installation
+## 📦 Installation
 
-```bash
-git clone https://github.com/yourname/plex-debrid-automation
-cd plex-debrid-automation
+Clone the repo:
+
+git clone https://github.com/YOURNAME/YOURREPO.git
+cd YOURREPO
+
+Create and activate the environment:
 python3 -m venv venv
 source venv/bin/activate
+
+Install Requirements:
 pip install -r requirements.txt
+
+```bash
