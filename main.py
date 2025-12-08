@@ -1,14 +1,12 @@
 import json
 from plex import fetch_watchlist_items
 from jackett import jackett_search
-from rd import rd_is_cached, rd_add_and_select
+from rd import rd_is_cached, rd_add_and_select, rd_torrent_exists
 from config import CONFIG
+from processed import load_processed, mark_processed
 
 
 def normalize_watchlist_item(item):
-    """
-    Normalize Plex watchlist entries into a structure with title/year/etc.
-    """
     title = item.get("title")
     year = item.get("year")
     guid = item.get("guid", "")
@@ -35,10 +33,6 @@ def normalize_watchlist_item(item):
 
 
 def select_best_cached(cached_items):
-    """
-    Selects the best torrent based on seeders/size.
-    cached_items format: [(torrent_data, rd_data)]
-    """
     if not cached_items:
         return None
 
@@ -47,17 +41,17 @@ def select_best_cached(cached_items):
             key=lambda x: (x[0].get("Seeders", 0), x[0].get("Size", 0)),
             reverse=True
         )
-    except Exception:
+    except:
         pass
 
     return cached_items[0]
 
 
 def main():
-    print("=== Version 0.8.0 — Jackett + RD Accurate Cache Detection ===")
+    print("=== Version 0.7.2 — Processed Tracking Enabled ===")
 
-    plex_users = CONFIG["plex"]["users"]
-    print(f"Scanning Plex watchlists for {len(plex_users)} Plex user(s)…\n")
+    processed = load_processed()
+    print(f"[Tracker] Loaded {len(processed)} processed items.\n")
 
     raw_items = fetch_watchlist_items()
     print(f"Found {len(raw_items)} total raw watchlist entries\n")
@@ -65,19 +59,28 @@ def main():
     normalized_items = [normalize_watchlist_item(i) for i in raw_items]
 
     for item in normalized_items:
+        rk = item["rating_key"]
+
         print("\n=== NEW WATCHLIST ITEM ===")
         print(json.dumps(item, indent=4))
 
+        # Skip already processed items
+        if rk in processed:
+            print(f"[Skip] Already processed (ratingKey={rk}). Skipping.\n")
+            continue
+
         title = item["title"]
         year = item["year"]
-        query = f"{title} {year}".strip()
 
+        query = f"{title} {year}".strip()
         print(f"\n[Jackett] Searching for: {query}")
+
         torrents = jackett_search(query)
-        print(f"[Jackett] Found {len(torrents)} torrents. Checking RD cache...\n")
+        print(f"[Jackett] Found {len(torrents)} torrents.\n")
 
         cached_candidates = []
 
+        # RD cached test loop
         for tor in torrents:
             magnet = tor.get("MagnetUri")
             if not magnet:
@@ -87,45 +90,49 @@ def main():
             print(f"[RD] Testing cache for: {name}")
 
             cached, rd_data = rd_is_cached(magnet)
-            print(f"[DEBUG] RD Cache Test Response: {rd_data}")
+            print(f"[DEBUG] RD Response: {rd_data}")
 
             if cached:
-                print("[RD] ✔ Cached match found!")
+                print("[RD] ✔ Cached!")
                 cached_candidates.append((tor, rd_data))
 
-                # Early selection for high-quality cached torrents
                 lower = name.lower()
-                if any(q in lower for q in ["2160p", "1080p", "remastered"]):
-                    print("[RD] 🎯 High-quality cached match detected — selecting immediately.")
+                if "2160p" in lower or "1080p" in lower or "remastered" in lower:
+                    print("[RD] 🎯 Early best match detected — selecting immediately.\n")
                     cached_candidates = [(tor, rd_data)]
                     break
 
             else:
                 print("[RD] ✖ Not cached.")
 
-        # No cached torrents
         if not cached_candidates:
-            print("[RD] No cached torrents found for this title.\n")
+            print("[RD] No cached torrents found.\n")
             continue
 
-        # Select the best cached result
-        best_torrent, rd_data = select_best_cached(cached_candidates)
+        best_torrent, best_rd_data = select_best_cached(cached_candidates)
         magnet = best_torrent["MagnetUri"]
 
-        print("\n=== SELECTED CACHED TORRENT ===")
+        print("\n=== SELECTED BEST CACHED TORRENT ===")
         print(best_torrent["Title"])
-        print(f"Magnet: {magnet}\n")
+        print(magnet)
 
-        # Add to RD and auto-start download
-        print("[RD] Adding torrent to Real-Debrid and auto-selecting files…")
+        # Add to RD
+        if rd_torrent_exists(magnet):
+            print("[RD] Skipping — torrent already exists in Real-Debrid.\n")
+            mark_processed(rk)
+            continue
+
+        # Safe to add now
         added = rd_add_and_select(magnet)
-
-        print("\n[RD] Real-Debrid Add/Select Response:")
+        
+        print("\n[RD] Added to Real-Debrid:")
         print(json.dumps(added, indent=4))
 
-        print("[RD] ✔ Torrent added and started successfully.\n")
+        # Mark item processed
+        print(f"[Tracker] Marking processed: {rk}")
+        mark_processed(rk)
 
-    print("\n=== Version 0.8.0 Complete ===")
+    print("\n=== Version 0.7.2 Complete ===")
 
 
 if __name__ == "__main__":

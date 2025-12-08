@@ -8,19 +8,18 @@ def rd_headers():
     return {"Authorization": f"Bearer {RD_TOKEN}"}
 
 
+# ============================================================
+# ORIGINAL FUNCTION — DO NOT TOUCH
+# ============================================================
 def rd_is_cached(magnet):
     """
     Checks if a torrent is cached by calling addMagnet *without keeping the torrent*.
-    If cached:
-        RD immediately returns {"id": "..."}.
-        We then DELETE the created torrent to avoid duplicates.
-    If not cached:
-        RD returns an error or waiting_files.
+    RD instantly returns {"id": "..."} if cached.
+    If cached, delete the created torrent to avoid clutter.
     """
     add_url = "https://api.real-debrid.com/rest/1.0/torrents/addMagnet"
     resp = requests.post(add_url, headers=rd_headers(), data={"magnet": magnet})
 
-    # No text? treat as not cached
     if not resp.text:
         return False, {}
 
@@ -30,23 +29,25 @@ def rd_is_cached(magnet):
         print("[RD] Non-JSON addMagnet response:", resp.text)
         return False, {}
 
-    # NOT cached case
     if "id" not in data:
-        return False, data
+        return False, data  # Not cached
 
-    # CACHED case — RD created a torrent ID instantly
+    # Cached — RD created a torrent
     tid = data["id"]
 
-    # Delete the torrent so we don't clutter the UI
+    # Delete it so we don’t clutter
     del_url = f"https://api.real-debrid.com/rest/1.0/torrents/delete/{tid}"
     requests.delete(del_url, headers=rd_headers())
 
     return True, data
 
 
+# ============================================================
+# ORIGINAL FUNCTION — DO NOT TOUCH
+# ============================================================
 def rd_add_and_select(magnet):
     """
-    Adds magnet (for real), then selects all files.
+    Adds magnet permanently and selects all files.
     """
     add_url = "https://api.real-debrid.com/rest/1.0/torrents/addMagnet"
     resp_add = requests.post(add_url, headers=rd_headers(), data={"magnet": magnet})
@@ -69,15 +70,70 @@ def rd_add_and_select(magnet):
     select_url = f"https://api.real-debrid.com/rest/1.0/torrents/selectFiles/{tid}"
     resp_sel = requests.post(select_url, headers=rd_headers(), data={"files": "all"})
 
-    if not resp_sel.text:
-        select_json = {"status": "OK (empty RD response)"}
-    else:
-        try:
-            select_json = resp_sel.json()
-        except:
-            select_json = {"status": "OK", "raw": resp_sel.text}
+    try:
+        select_json = resp_sel.json()
+    except:
+        select_json = {"status": "OK", "raw": resp_sel.text}
 
-    return {
-        "add_response": add_json,
-        "select_response": select_json
-    }
+    return {"add_response": add_json, "select_response": select_json}
+
+
+# ============================================================
+# NEW: Get list of active RD torrents
+# ============================================================
+def rd_get_torrents():
+    """
+    Returns all active Real-Debrid torrents.
+    """
+    try:
+        url = "https://api.real-debrid.com/rest/1.0/torrents"
+        resp = requests.get(url, headers=rd_headers())
+        if resp.status_code != 200:
+            print("[RD] Failed to fetch active torrent list:", resp.text)
+            return []
+        return resp.json()
+    except Exception as e:
+        print("[RD] Exception fetching torrent list:", e)
+        return []
+
+
+# ============================================================
+# NEW: Extract BTIH hash from a magnet link
+# ============================================================
+def extract_hash_from_magnet(magnet):
+    """
+    Extracts the BTIH hash from a magnet URI.
+    """
+    try:
+        magnet = magnet.lower()
+        if "xt=urn:btih:" not in magnet:
+            return None
+        return magnet.split("xt=urn:btih:")[1].split("&")[0]
+    except:
+        return None
+
+
+# ============================================================
+# NEW: Detect duplicate torrents in RD
+# ============================================================
+def rd_torrent_exists(magnet):
+    """
+    Prevents duplicates by checking if the torrent hash already exists in RD.
+    """
+    existing = rd_get_torrents()
+    if not existing:
+        return False
+
+    new_hash = extract_hash_from_magnet(magnet)
+    if not new_hash:
+        return False
+
+    new_hash = new_hash.lower()
+
+    for tor in existing:
+        if "hash" in tor and tor["hash"]:
+            if tor["hash"].lower() == new_hash:
+                print(f"[RD] Duplicate detected: Torrent hash already exists ({new_hash})")
+                return True
+
+    return False
